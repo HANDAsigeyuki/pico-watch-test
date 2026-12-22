@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PICO WATCH | 光通信実験 01</title>
+<style>
+:root{color-scheme:light;--ink:#152b2b;--muted:#536968;--accent:#007b70;--bg:#eef4f2;--line:#d8e4df}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:24px 16px 48px} header{display:flex;align-items:center;gap:12px;margin-bottom:22px} .logo{border:2px solid var(--ink);border-radius:9px;width:35px;height:42px;display:grid;place-items:center;font-weight:800;position:relative}.logo:before,.logo:after{content:"";height:5px;width:15px;background:var(--ink);position:absolute;left:8px}.logo:before{top:-6px}.logo:after{bottom:-6px}
+h1{font-size:23px;line-height:1.2;margin:0} h2{font-size:18px;margin:0 0 10px} p{margin:8px 0} .sub,small{color:var(--muted)} .tabs{display:flex;gap:8px;margin:0 0 16px}button,select,textarea{font:inherit;color:inherit}button{border:1px solid var(--line);background:white;border-radius:8px;padding:10px 16px;font-weight:650;cursor:pointer}button.primary,.tabs button[aria-selected=true]{background:var(--accent);color:white;border-color:var(--accent)}button:disabled{opacity:.45;cursor:not-allowed}.tabs button{flex:1}.panel{background:white;border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}label{display:block;font-weight:650;margin-bottom:6px}select,textarea{width:100%;border:1px solid #a9bcb7;border-radius:7px;background:white;padding:10px}textarea{resize:vertical;min-height:78px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.row>*{min-width:0}.row .grow{flex:1}.hint{padding:10px 12px;border-left:3px solid #bf8a30;background:#fff6e5;font-size:13px}.field{margin-bottom:15px}.stage{background:#9d9d9d;border-radius:10px;min-height:238px;display:grid;place-items:center;overflow:hidden;position:relative;margin:14px 0}.tile{width:150px;height:150px;background:#555;border:2px solid #777}.stage small{position:absolute;bottom:4px;color:#333;font-size:11px}.status{font-weight:650;padding:10px 12px;background:#e8f1ee;border-radius:7px;overflow-wrap:anywhere}.status.bad{background:#ffece8;color:#9c2a15}.status.good{background:#dff4e4;color:#126037}progress{width:100%;height:12px;accent-color:var(--accent)}.camera{position:relative;background:#172524;aspect-ratio:4/3;overflow:hidden;border-radius:8px;max-height:430px;margin:12px 0}.camera video{width:100%;height:100%;object-fit:contain;display:block}.roi{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:15%;height:15%;border:2px solid #14e5bc;box-shadow:0 0 0 1px #123;pointer-events:none}canvas.graph{width:100%;height:120px;background:#f7faf9;border:1px solid var(--line);border-radius:7px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:12px 0}.stat{background:#edf4f1;border-radius:8px;padding:10px}.stat b{display:block;font-size:20px;line-height:1.4;font-variant-numeric:tabular-nums}.result{white-space:pre-wrap;overflow-wrap:anywhere;min-height:58px;background:#f2f7f4;padding:12px;border-radius:7px;font-family:ui-monospace,monospace}#log{max-height:190px;overflow:auto;white-space:pre-wrap;font:12px/1.5 ui-monospace,monospace;color:var(--muted)}[hidden]{display:none!important}details summary{cursor:pointer;font-weight:650} @media(max-width:460px){main{padding:20px 12px}.panel{padding:14px}.stats{gap:6px}.stat{padding:8px}.stat b{font-size:17px}h1{font-size:20px}}
+</style>
+</head>
+<body><main>
+<header><div class="logo">P</div><div><h1>PICO WATCH</h1><small>光通信実験 01 · 送信 / 受信</small></div></header>
+<div class="tabs" role="tablist"><button type="button" id="tabTx" aria-selected="true">送信（Android）</button><button type="button" id="tabRx" aria-selected="false">受信（PC）</button></div>
+<section id="tx">
+<div class="panel"><h2>文字列を光に変換</h2>
+<div class="field"><label for="message">送信するテスト文字列</label><textarea id="message" spellcheck="false" autocomplete="off">HELLO WORLD</textarea><small id="byteInfo"></small></div>
+<div class="field"><label for="txSpeed">通信速度</label><select id="txSpeed" class="speed"></select></div>
+<div class="hint">実際のパスワードは使わないでください。明滅が苦手な方は実験を避け、直接見続けないでください。全画面ではなく中央の小さな四角だけを明滅させます。</div>
+<div class="stage"><div id="tile" class="tile" aria-label="光信号の表示領域"></div><small>PCのカメラを中央の四角へ向ける</small></div>
+<div class="row"><button class="primary" id="send">送信開始</button><button id="stopTx" disabled>停止</button></div>
+<p class="status" id="txStatus" aria-live="polite">待機中</p><progress id="txProgress" value="0" max="100"></progress>
+</div></section>
+<section id="rx" hidden>
+<div class="panel"><h2>Webカメラで受信</h2><div class="field"><label for="rxSpeed">通信速度（送信側と同じ設定）</label><select id="rxSpeed" class="speed"></select></div>
+<div class="row"><button id="startRx" class="primary">カメラ開始・受信</button><button id="stopRx" disabled>停止</button><button id="resetRx">結果リセット</button></div>
+<div class="camera" id="cameraBox"><video id="video" playsinline muted></video><div class="roi" id="roi"></div></div>
+<small>スマホの四角が緑枠全体を覆うように調整。周囲の背景も映すと自動露出の影響を減らせます。</small>
+<div class="stats"><div class="stat"><small>明るさ (0–255)</small><b id="brightness">—</b></div><div class="stat"><small>カメラ fps</small><b id="fps">—</b></div><div class="stat"><small>同期状態</small><b id="syncState">待機</b></div></div>
+<canvas id="graph" class="graph" width="650" height="120" aria-label="明るさの推移"></canvas><small>明暗グラフ · 直近10秒 · 上ほど明るい</small>
+<p class="status" id="rxStatus" aria-live="polite">カメラを開始してください。</p><progress id="rxProgress" value="0" max="100"></progress>
+</div>
+<div class="panel"><h2>受信結果</h2><div class="result" id="result">（チェックサム検証済みの文字列がここに表示されます）</div><div class="stats"><div class="stat"><small>成功フレーム</small><b id="okCount">0</b></div><div class="stat"><small>失敗フレーム</small><b id="errCount">0</b></div><div class="stat"><small>設定ビット毎秒</small><b id="rate">2.5</b></div></div><h2>通信ログ</h2><div id="log" role="log">待機中</div></div>
+</section>
+<div class="panel"><details><summary>使い方・動作確認</summary><p>1. PCでは受信、Androidでは送信を選択します。両方とも初回は2.5 bit/sを選びます。</p><p>2. PCでカメラ開始、許可を押し、スマホをカメラに向けます。スマホの四角が緑枠いっぱいに映るようにしてください。</p><p>3. Androidで送信開始。送信が終わるまで両方の画面を表示したまま固定します。正常ならCRC-16一致とともに文字が表示されます。</p><p>カメラへのアクセスには通常HTTPSまたはlocalhostが必要です。GitHub Pagesで同じHTMLを両方の端末から開く方法を推奨します。通信速度は設定値であり、実際の成功率と受信時間はカメラに依存します。</p><p>本実験ではネット通信・外部ライブラリ・保存機能を使用しません。ページを閉じれば結果は消えます。光信号は暗号化されません。</p><button id="selfTest">ソフトウェア自己テスト</button><p id="selfResult" class="sub"></p></details></div>
+</main>
+<script>
+'use strict';
+// Protocol: 12 Manchester zero bits, 16-bit sync D391, 8-bit length,
+// UTF-8 bytes, CRC16-CCITT-FALSE of length+payload, all MSB first.
+// 0 = dark/bright, 1 = bright/dark. No secret data.
+const MAX=48, PRE=12, SYNC=0xd391, HEADER=PRE+16;
+const byId=id=>document.getElementById(id);
+const enc=new TextEncoder(), dec=new TextDecoder('utf-8',{fatal:true});
+const speeds=[{chip:200,label:'2.5 bit/s — 最初の実験（推奨）'},{chip:100,label:'5 bit/s — 高速'},{chip:60,label:'8.33 bit/s — 挑戦'}];
+for(const id of ['txSpeed','rxSpeed']) for(const s of speeds){const o=document.createElement('option');o.value=s.chip;o.textContent=s.label;byId(id).appendChild(o)}
+function bitsOf(n,k){return Array.from({length:k},(_,i)=>(n>>>(k-1-i))&1)}
+function crc16(bytes){let c=0xffff;for(const b of bytes){c^=b<<8;for(let i=0;i<8;i++)c=((c&0x8000)?(c<<1)^0x1021:c<<1)&0xffff}return c}
+function makeFrame(input){if(input.length<1||input.length>MAX)throw Error('長さ範囲外');const data=[input.length,...input],c=crc16(data),bits=[...Array(PRE).fill(0),...bitsOf(SYNC,16),...data.flatMap(b=>bitsOf(b,8)),...bitsOf(c,16)];return bits.flatMap(b=>b?[1,0]:[0,1])}
+function readByte(b){return b.reduce((a,v)=>(a<<1)|v,0)}
+// Frame decoder independent of browser UI; relative luminance between paired
+// chips cancels most slow exposure drift. Lock searches the entire preamble+sync.
+class Receiver {
+ constructor(chip,onEvent=()=>{}){this.chip=chip;this.onEvent=onEvent;this.reset()}
+ reset(){this.samples=[];this.cursor=null;this.lock=null}
+ emit(type,props={}){this.onEvent({type,...props})}
+ value(t){const a=this.samples;if(!a.length||t<a[0].t||t>a.at(-1).t)return null;let lo=0,hi=a.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(a[m].t<=t)lo=m;else hi=m}if(a[lo].t===t)return a[lo].v;if(a[hi].t===t)return a[hi].v;const gap=a[hi].t-a[lo].t;if(!gap||gap>this.chip*1.4)return null;return a[lo].v+(a[hi].v-a[lo].v)*(t-a[lo].t)/gap}
+ bit(start,i){const c=this.chip,base=start+2*i*c, a=this.value(base+c*.5),b=this.value(base+c*1.5);if(a===null||b===null)return null;const d=b-a;return {b:d>=0?0:1,d:Math.abs(d)}}
+ candidate(t){const dif=[];for(let i=0;i<HEADER;i++){const x=this.bit(t,i),want=i<PRE?0:((SYNC>>>(15-(i-PRE)))&1);if(!x||x.b!==want||x.d<10)return null;dif.push(x.d)}const sorted=dif.slice().sort((a,b)=>a-b),contrast=sorted[Math.floor(sorted.length/2)];if(contrast<18)return null;return {t,contrast,score:sorted[3]+contrast*.6}}
+ feed(t,v){
+   if(!Number.isFinite(t)||!Number.isFinite(v)||(this.samples.length&&t<=this.samples.at(-1).t))return;
+   const c=this.chip;this.samples.push({t,v});while(this.samples.length>2&&this.samples[1].t<t- Math.max(15000,(HEADER*2+8)*c))this.samples.shift();
+   if(this.cursor===null)this.cursor=t;
+   if(this.lock){this.decode(t);return}
+   this.cursor=Math.max(this.cursor,this.samples[0].t);
+   // Search a group spanning one chip and keep the strongest phase.
+   while(t>=this.cursor+(HEADER*2+2)*c){
+     let best=null;for(let j=0;j<5;j++){const a=this.candidate(this.cursor+j*c/5);if(a&&(!best||a.score>best.score))best=a}
+     this.cursor+=c;
+     if(best){const seed=best.t;for(let j=-5;j<=5;j++){const a=this.candidate(seed+j*c/10);if(a&&a.score>best.score)best=a}this.lock={start:best.t,next:HEADER,bits:[],len:null,contrast:best.contrast};this.emit('sync',{contrast:best.contrast});this.decode(t);return}
+   }
+ }
+ fail(t,msg){this.emit('error',{msg});this.lock=null;this.cursor=t}
+ decode(t){
+   const l=this.lock,c=this.chip;if(!l)return;
+   while(t>=l.start+(2*l.next+1.5)*c){
+     const x=this.bit(l.start,l.next);
+     if(!x||x.d<Math.max(8,l.contrast*.13)){this.fail(t,'明暗差不足・カメラフレーム欠落（データ部）');return}
+     l.bits.push(x.b);l.next++;
+     if(l.len===null&&l.bits.length===8){l.len=readByte(l.bits);if(l.len<1||l.len>MAX){this.fail(t,'不正なデータ長');return}this.emit('length',{len:l.len})}
+     if(l.len!==null){const total=8*(1+l.len+2);this.emit('progress',{percent:l.bits.length/total*100});
+       if(l.bits.length===total){
+         const bytes=[];for(let i=0;i<total;i+=8)bytes.push(readByte(l.bits.slice(i,i+8)));
+         const got=(bytes.at(-2)<<8)|bytes.at(-1),expected=crc16(bytes.slice(0,-2));
+         if(got!==expected){this.fail(t,'CRC-16不一致');return}
+         try{const message=dec.decode(Uint8Array.from(bytes.slice(1,-2)));this.emit('success',{message,len:l.len,crc:got})}catch(e){this.fail(t,'UTF-8不正');return}
+         this.lock=null;this.cursor=t;return;
+       }
+     }
+   }
+ }
+}
+const txSpeed=byId('txSpeed'),rxSpeed=byId('rxSpeed'),tile=byId('tile'),message=byId('message');
+let txRun=null,raf=0,wake=null;
+function setStatus(id,text,kind=''){const el=byId(id);el.textContent=text;el.className='status'+(kind?' '+kind:'')}
+function byteInfo(){const n=enc.encode(message.value).length,chip=Number(txSpeed.value);const secs=(HEADER+8*(n+3))*2*chip/1000+1.2;byId('byteInfo').textContent=n+' / '+MAX+' バイト'+(n>=1&&n<=MAX?' ・送信時間 約'+Math.ceil(secs)+'秒':' ・1〜48バイトを入力');byId('send').disabled=!!txRun||n<1||n>MAX}
+message.addEventListener('input',byteInfo);txSpeed.addEventListener('change',byteInfo);byteInfo();
+function finishTx(msg,kind=''){cancelAnimationFrame(raf);txRun=null;tile.style.background='#555';byId('stopTx').disabled=true;txSpeed.disabled=false;message.disabled=false;setStatus('txStatus',msg,kind);byteInfo();if(wake){wake.release().catch(()=>{});wake=null}}
+function send(){const bytes=enc.encode(message.value);if(bytes.length<1||bytes.length>MAX)return;let frame=makeFrame(bytes),chip=Number(txSpeed.value);txRun={frame,chip,start:performance.now()+1200,last:-1};tile.style.background='#888';byId('send').disabled=true;byId('stopTx').disabled=false;txSpeed.disabled=true;message.disabled=true;byId('txProgress').value=0;setStatus('txStatus','送信準備中…');
+ if(navigator.wakeLock)navigator.wakeLock.request('screen').then(w=>{if(txRun)wake=w;else w.release()}).catch(()=>{});
+ function tick(now){const r=txRun;if(!r)return;if(now<r.start){raf=requestAnimationFrame(tick);return}const i=Math.floor((now-r.start)/r.chip);if(i>r.last+1){finishTx('表示タイミングが乱れました。再送信してください。','bad');return}if(i>=r.frame.length){byId('txProgress').value=100;finishTx('送信完了（受信側のCRC結果を確認してください）','good');return}
+ if(i!==r.last){tile.style.background=r.frame[i]?'#fff':'#000';r.last=i;byId('txProgress').value=100*(i+1)/r.frame.length;if(i%8===0)setStatus('txStatus','送信中 '+Math.floor(100*i/r.frame.length)+'%')}
+ raf=requestAnimationFrame(tick)}
+ raf=requestAnimationFrame(tick)
+}
+byId('send').onclick=send;byId('stopTx').onclick=()=>finishTx('送信を中止しました。');
+let stream=null,video=byId('video'),receiver=null,history=[],ok=0,err=0,videoToken=0,frameHandle=null,fps=0,lastFrame=null,startPending=false;
+const sampleCanvas=document.createElement('canvas');sampleCanvas.width=48;sampleCanvas.height=48;const sctx=sampleCanvas.getContext('2d',{willReadFrequently:true});
+function log(s){const e=byId('log');if(e.textContent==='待機中')e.textContent='';e.textContent+=new Date().toLocaleTimeString('ja-JP')+' '+s+'\n';e.scrollTop=e.scrollHeight}
+function onRx(e){switch(e.type){
+ case 'sync':byId('syncState').textContent='同期';byId('rxProgress').value=0;setStatus('rxStatus','同期成功・受信中');log('同期成功 / 明暗差 '+e.contrast.toFixed(1));break;
+ case 'length':log('データ長 '+e.len+' バイト');break;
+ case 'progress':byId('rxProgress').value=e.percent;break;
+ case 'success':ok++;byId('okCount').textContent=ok;byId('syncState').textContent='探索';byId('result').textContent=e.message;byId('rxProgress').value=100;setStatus('rxStatus','受信成功！ CRC-16 0x'+e.crc.toString(16).toUpperCase().padStart(4,'0')+' 一致','good');log('成功 / '+e.len+' バイト / CRC-16一致');break;
+ case 'error':err++;byId('errCount').textContent=err;byId('syncState').textContent='探索';setStatus('rxStatus',e.msg+'。再送信してください。','bad');log('失敗 / '+e.msg);break;
+}}
+function drawGraph(){const canvas=byId('graph'),ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);for(const n of [0,64,128,192,255]){const y=h-1-n/255*(h-2);ctx.strokeStyle='#d9e3df';ctx.beginPath();ctx.moveTo(27,y);ctx.lineTo(w,y);ctx.stroke();ctx.fillStyle='#536968';ctx.font='10px sans-serif';ctx.fillText(n,1,Math.min(h-2,Math.max(10,y+3)))}if(history.length<2)return;const end=history.at(-1).t;ctx.beginPath();ctx.strokeStyle='#007b70';ctx.lineWidth=2;history.forEach((s,i)=>{const x=27+(s.t-end+10000)/10000*(w-27),y=h-1-s.v/255*(h-2);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)});ctx.stroke()}
+drawGraph();
+function adjustROI(){const w=video.videoWidth,h=video.videoHeight,vw=video.clientWidth,vh=video.clientHeight;if(w&&h&&vw&&vh){const scale=Math.min(vw/w,vh/h);byId('roi').style.width=w*scale*.15+'px';byId('roi').style.height=h*scale*.15+'px'}}
+window.addEventListener('resize',adjustROI);
+function cameraLoop(token){if(token!==videoToken||!stream)return;const callback=()=>{
+ if(token!==videoToken||!stream)return;
+ if(video.readyState>=2&&video.videoWidth){const t=performance.now(),w=video.videoWidth,h=video.videoHeight,sw=w*.15,sh=h*.15;sctx.drawImage(video,(w-sw)/2,(h-sh)/2,sw,sh,0,0,48,48);
+ const pixels=sctx.getImageData(0,0,48,48).data;let sum=0;for(let i=0;i<pixels.length;i+=4)sum+=.2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2];const v=sum/(48*48);
+ if(lastFrame!==null&&t>lastFrame){const instantaneous=1000/(t-lastFrame);fps=fps?fps*.9+instantaneous*.1:instantaneous}lastFrame=t;
+ history.push({t,v});while(history.length&&history[0].t<t-10000)history.shift();byId('brightness').textContent=v.toFixed(0);byId('fps').textContent=fps?fps.toFixed(1):'—';drawGraph();receiver.feed(t,v);
+ }cameraLoop(token)};
+ if('requestVideoFrameCallback' in video)frameHandle=video.requestVideoFrameCallback(callback);else frameHandle=requestAnimationFrame(callback)
+}
+function resetRx(){receiver=new Receiver(Number(rxSpeed.value),onRx);ok=err=0;history=[];byId('okCount').textContent='0';byId('errCount').textContent='0';byId('syncState').textContent=stream?'探索':'待機';byId('rxProgress').value=0;byId('result').textContent='（チェックサム検証済みの文字列がここに表示されます）';byId('log').textContent='待機中';setStatus('rxStatus',stream?'同期信号を探索中…':'カメラを開始してください。');drawGraph()}
+async function startRx(){if(stream||startPending)return;if(!navigator.mediaDevices?.getUserMedia){setStatus('rxStatus','カメラAPIが使えません。HTTPSのGitHub Pagesで開いてください。','bad');return}startPending=true;byId('startRx').disabled=true;byId('stopRx').disabled=false;rxSpeed.disabled=true;const token=++videoToken;setStatus('rxStatus','カメラの許可を待っています…');
+ try{const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}}});if(token!==videoToken){s.getTracks().forEach(t=>t.stop());return}stream=s;video.srcObject=s;await video.play();if(token!==videoToken)return;lastFrame=null;fps=0;resetRx();adjustROI();cameraLoop(token);for(const track of s.getVideoTracks())track.addEventListener('ended',()=>{if(token===videoToken)stopRx('カメラが切断されました。','bad')})}catch(e){if(token===videoToken)stopRx('カメラエラー: '+e.name+'（許可・他アプリ・HTTPSを確認）','bad')}finally{if(token===videoToken)startPending=false}
+}
+function stopRx(msg='カメラを停止しました。',kind=''){videoToken++;startPending=false;if(frameHandle!==null){if('cancelVideoFrameCallback'in video)video.cancelVideoFrameCallback(frameHandle);else cancelAnimationFrame(frameHandle);frameHandle=null}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;byId('startRx').disabled=false;byId('stopRx').disabled=true;rxSpeed.disabled=false;byId('syncState').textContent='待機';setStatus('rxStatus',msg,kind)}
+byId('startRx').onclick=startRx;byId('stopRx').onclick=()=>stopRx();byId('resetRx').onclick=resetRx;
+rxSpeed.onchange=()=>{byId('rate').textContent=(500/Number(rxSpeed.value)).toFixed(2).replace(/0+$/,'').replace(/\.$/,'');resetRx()};
+function tab(which){if(which==='rx'&&txRun)finishTx('送信を中止しました。');if(which==='tx'&&(stream||startPending))stopRx();for(const key of ['tx','rx']){byId(key).hidden=which!==key;byId(key==='tx'?'tabTx':'tabRx').setAttribute('aria-selected',which===key?'true':'false')}if(which==='rx')requestAnimationFrame(adjustROI)}
+byId('tabTx').onclick=()=>tab('tx');byId('tabRx').onclick=()=>tab('rx');
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(txRun)finishTx('画面が非表示になったため送信中止。','bad');if(stream||startPending)stopRx('画面が非表示になったため受信停止。')}});
+window.addEventListener('pagehide',()=>{if(txRun)finishTx('停止');if(stream||startPending)stopRx()});
+// Synthetic camera tests; not physical measurements.
+function simulate(chip,text,corrupt=false,phase=0){const bytes=enc.encode(text),f=makeFrame(bytes);if(corrupt){const i=(HEADER+8+2)*2;[f[i],f[i+1]]=[f[i+1],f[i]]}let events=[],r=new Receiver(chip,e=>events.push(e)),start=1100+phase,end=start+f.length*chip+chip*2;for(let t=0,j=0;t<end;t+=33+Math.sin(j++*1.71)*4){let i=Math.floor((t-start)/chip),v=(i>=0&&i<f.length?(f[i]?205:35):110)+Math.sin(t/180)*4+Math.sin(j)*5;r.feed(t,v)}return events}
+function selfTest(){let outcomes=[];for(const {chip} of speeds){let success=0;for(const phase of [0,13,47,79]){const e=simulate(chip,'HELLO 世界',false,phase);if(e.some(x=>x.type==='success'&&x.message==='HELLO 世界'))success++}const bad=simulate(chip,'HELLO WORLD',true).some(e=>e.type==='error'&&e.msg==='CRC-16不一致');outcomes.push({chip,success,bad})}return {crc:crc16(enc.encode('123456789'))===0x29b1,outcomes}}
+byId('selfTest').onclick=()=>{const r=selfTest();byId('selfResult').textContent='CRC標準値: '+(r.crc?'OK':'NG')+' / '+r.outcomes.map(x=>(500/x.chip).toFixed(2)+' bit/s: 正常 '+x.success+'/4、破損検出 '+(x.bad?'OK':'NG')).join(' / ')+'（模擬信号のみ）'};
+if(location.hash==='#rx')tab('rx');
+</script></body></html>
