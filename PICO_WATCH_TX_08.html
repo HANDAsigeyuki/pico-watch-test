@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PICO WATCH | 高速受信実験 08</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#172d2b;background:#e9efed}*{box-sizing:border-box}body{margin:0}main{max-width:720px;margin:auto;padding:24px 16px}h1{font-size:26px;margin:0 0 8px}p{line-height:1.7;margin:8px 0 16px}section{background:white;border:1px solid #d8e2df;border-radius:14px;padding:20px;margin:16px 0}label{font-weight:bold;display:block;margin-top:16px}input,select,textarea,button{font:inherit}textarea,select{width:100%;padding:12px;border:1px solid #a7b9b4;border-radius:7px;background:white;color:inherit;margin-top:7px}input[type=range]{width:100%;accent-color:#087467}button{padding:12px 18px;border:1px solid #b9cac5;border-radius:8px;background:white;color:inherit;cursor:pointer;font-weight:bold}button.primary{background:#087467;color:white;border-color:#087467}button:disabled{opacity:.45;cursor:not-allowed}.buttons{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.note{background:#fff6dc;padding:12px;border-radius:8px;font-size:14px}.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:16px 0}.stat{background:#edf4f1;border-radius:8px;padding:12px}.stat b{display:block;font-size:32px;font-variant-numeric:tabular-nums}progress{width:100%;height:12px;accent-color:#087467}.status{padding:12px;background:#edf4f1;border-radius:8px;font-weight:bold;margin:12px 0}.status.error{background:#ffe7e1;color:#9b2820}pre{white-space:pre-wrap;overflow:auto;max-height:160px;color:#24534d;font-size:13px}small{color:#536c65}</style></head>
+<body><main><h1>PICO WATCH　実験 08</h1><p>PC・スマホ → M5StickC ／ 19・20 kHz</p>
+<section>
+<label for="msg">送信文字列（実験用）</label><textarea id="msg" rows="2">hello world</textarea><small id="info"></small>
+<label for="rate">通信速度（M5と同じ設定）</label><select id="rate"><option value="25">25 bit/s</option><option value="50">50 bit/s</option><option value="100">100 bit/s</option></select>
+<label for="count">送信回数</label><select id="count"><option value="5">5回連続（推奨）</option><option value="1">1回</option></select>
+<label for="volume">信号出力レベル：<span id="vol">2%</span></label><input id="volume" type="range" min="1" max="5" value="2">
+<p class="note">高い周波数も人や動物によっては聞こえます。音量を上げて試さず、小さな音量から短時間で試してください。耳元で使用しないでください。実際のパスワードは入力しないでください。</p>
+<div class="buttons"><button class="primary" id="send">送信開始</button><button id="stop" disabled>停止</button><button id="reset">記録リセット</button></div>
+<div id="status" class="status" role="status">M5を同じ速度で受信待機にしてください。</div><progress id="progress" max="100" value="0"></progress>
+<div class="stats"><div class="stat">送信完了<b id="done">0</b></div><div class="stat">予定回数<b id="total">5</b></div></div>
+<small>送信完了は受信成功を意味しません。M5のOK、ERR、GAPと比較してください。</small><pre id="log">待機中</pre>
+</section>
+<section><h2 style="font-size:20px;margin-top:0">使い方</h2><ol><li>M5にRX 08を書き込み、Aボタンで結果をリセット。</li><li>PCとM5を25 bit/sに設定し、M5をPCのスピーカー近くに置く。</li><li>「送信開始」を押し、5回が終わったらM5のOK・ERR・GAPを確認。</li><li>M5のBボタンとこのページで50、100 bit/sに変更し、同様に実験。</li></ol><p>完全無反応の回数は「送信完了 − OK − ERR」で概算できます。GAPが増えたり誤検出したりした場合は別途記録してください。</p><small id="selftest"></small></section>
+</main><script>
+"use strict";
+const $=id=>document.getElementById(id), enc=new TextEncoder(), PRE=32, SYNC=0xD391A65C, MAX=96;
+function bitsof(v,n){return Array.from({length:n},(_,i)=>(v>>>(n-1-i))&1)}
+const HEADER=[...Array.from({length:PRE},(_,i)=>i&1),...bitsof(SYNC,32)];
+function crc16(data){let c=65535;for(const v of data){c^=v<<8;for(let j=0;j<8;j++)c=((c&32768)?(c<<1)^4129:c<<1)&65535}return c}
+function frame(bytes){if(!bytes.length||bytes.length>MAX)throw Error("1〜96バイトで入力してください");const data=[bytes.length,...bytes];return [...HEADER,...data.flatMap(x=>bitsof(x,8)),...bitsof(crc16(data),16)]}
+function wave(bits,rate,sr,amp=.02){if(sr<=40000)throw Error("サンプルレートが不足しています: "+sr+" Hz");const lead=Math.round(sr*.3),tail=Math.round(sr*.18),len=Math.round(bits.length*sr/rate),a=new Float32Array(lead+len+tail);let phase=0;for(let i=0;i<lead+len;i++){const f=i<lead?19000:bits[Math.min(bits.length-1,Math.floor((i-lead)*rate/sr))]?20000:19000;let fade=Math.min(1,i/(sr*.008),(lead+len-i)/(sr*.004));a[i]=amp*fade*Math.sin(phase);phase=(phase+2*Math.PI*f/sr)%(2*Math.PI)}return a}
+let ctx=null,src=null,timer=null,raf=0,run=0,active=false,done=0;
+function status(s,err=false){$("status").textContent=s;$("status").classList.toggle("error",err)}
+function log(s){if($("log").textContent==="待機中")$("log").textContent="";$("log").textContent+=new Date().toLocaleTimeString()+" "+s+"\n";$("log").scrollTop=$("log").scrollHeight}
+function update(){const n=enc.encode($("msg").value).length,r=+$("rate").value,c=+$("count").value;$("info").textContent=n+" / 96 バイト・1回 約"+((64+8*(n+3))/r+.48).toFixed(2)+"秒";$("vol").textContent=$("volume").value+"%";$("send").disabled=active||!n||n>MAX;if(!active)$("total").textContent=c}
+function controls(on){active=on;for(const id of ["msg","rate","count","volume","reset"])$(id).disabled=on;$("stop").disabled=!on;update()}
+function stop(message="停止しました",err=false){run++;clearTimeout(timer);cancelAnimationFrame(raf);if(src){try{src.onended=null;src.stop()}catch{}src=null}if(ctx){ctx.close().catch(()=>{});ctx=null}controls(false);status(message,err)}
+async function start(){if(active)return;const id=++run;done=0;$("done").textContent=0;$("progress").value=0;$("log").textContent="待機中";controls(true);try{const C=window.AudioContext||window.webkitAudioContext;if(!C)throw Error("このブラウザはWeb Audio非対応です");ctx=new C();await ctx.resume();if(id!==run)return;const rate=+$("rate").value,total=+$("count").value,data=wave(frame(enc.encode($("msg").value)),rate,ctx.sampleRate,+$("volume").value/100),buf=ctx.createBuffer(1,data.length,ctx.sampleRate);buf.copyToChannel(data,0);
+function packet(){if(id!==run)return;try{src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);const begin=ctx.currentTime+.05;status("送信中 "+(done+1)+" / "+total+"　("+rate+" bit/s)");src.onended=()=>{if(id!==run)return;cancelAnimationFrame(raf);src.disconnect();src=null;done++;$("done").textContent=done;$("progress").value=100*done/total;log("送信完了 "+done+"/"+total);if(done===total){stop("全"+total+"回送信完了。M5の結果を確認してください。")}else{status("次の送信まで待機中…");timer=setTimeout(packet,1800)}};src.start(begin);function tick(){if(id!==run||!src)return;$("progress").value=100*(done+Math.max(0,Math.min(1,(ctx.currentTime-begin)/buf.duration)))/total;raf=requestAnimationFrame(tick)}tick()}catch(e){stop("送信エラー: "+e.message,true)}}packet();
+}catch(e){if(id===run)stop("送信エラー: "+e.message,true)}}
+$("send").onclick=start;$("stop").onclick=()=>stop();$("reset").onclick=()=>{done=0;$("done").textContent=0;$("progress").value=0;$("log").textContent="待機中";status("受信待機を確認してください。")};for(const id of ["msg","rate","count","volume"])$(id).oninput=update;
+const check=crc16([11,...enc.encode("hello world")])===0xA12A && frame(enc.encode("hello world")).length===176;
+$("selftest").textContent=check?"自己テスト：CRC・フレーム構造 OK":"自己テスト：エラー";update();
+</script></body></html>
